@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -26,7 +27,7 @@ type staticRawSource struct {
 // loadStaticFile parses a proposed static mappings files, decoding any
 // identified sources into the slice. Overlapping sources with the Router
 // Registry are the responsibility of the Holepunch admin to plan for.
-func loadStaticFile(ll logs.Logger, filename string) ([]RawSource, error) {
+func loadStaticFile(ll logs.Logger, filename string, reservedHosts ...map[string]struct{}) ([]RawSource, error) {
 	if filename == "" {
 		return []RawSource{}, nil
 	}
@@ -46,10 +47,20 @@ func loadStaticFile(ll logs.Logger, filename string) ([]RawSource, error) {
 	ll.Info("static configurations found in: " + filename)
 
 	sources := make([]RawSource, 0, len(static.Sources))
+	hosts := make(map[string]struct{})
+
+	if len(reservedHosts) > 0 {
+		hosts = reservedHosts[0]
+	}
 
 	for _, s := range static.Sources {
 		rs := s.RawSource
 		rs.NoAuth = s.NoAuth
+
+		if reservedSource(rs, hosts) {
+			return nil, fmt.Errorf("static source %s: %s uses reserved host %s",
+				rs.ID, rs.Source.Raw, rs.Source.URL.Hostname())
+		}
 
 		if rs.NoAuth {
 			ll.Warn("authorization disabled for static source: " + rs.ID)

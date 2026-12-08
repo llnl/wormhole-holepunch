@@ -59,5 +59,8 @@ func normalizeURL(parsed *url.URL) string {
 		return parsed.String()
 	}
 
+	// Hostnames are case-insensitive and may be written as an FQDN with a trailing dot.
+	hostname = strings.TrimSuffix(strings.ToLower(hostname), ".")
+
 	return strings.TrimPrefix(hostname, "www.")
 }
