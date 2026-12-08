@@ -67,3 +67,59 @@ func Test_RawSource_NoAuthNotEncodedToJSON(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.False(t, got[0].NoAuth)
 }
+
+func Test_reservedSource(t *testing.T) {
+	tests := map[string]bool{
+		"https://foo.example.com/":    false,
+		"https://foo.example.com/app": false,
+	}
+	hosts := map[string]struct{}{"auth.example.com": {}}
+
+	for src, reserved := range tests {
+		t.Run(src, func(t *testing.T) {
+			u, err := keys.NormalizeURL(src)
+			require.NoError(t, err)
+
+			assert.Equal(t, reserved, reservedSource(RawSource{Source: u}, hosts))
+		})
+	}
+
+	t.Run("source without URL", func(t *testing.T) {
+		assert.False(t, reservedSource(RawSource{}, hosts))
+	})
+
+	t.Run("all paths on reserved auth host", func(t *testing.T) {
+		for src, reserved := range map[string]bool{
+			"https://auth.example.com/oauth2":       true,
+			"https://auth.example.com/oauth2/start": true,
+			"https://auth.example.com/app":          true,
+			"https://auth.example.com:8443/other":   true,
+			"https://app.example.com/oauth2":        false,
+		} {
+			u, err := keys.NormalizeURL(src)
+			require.NoError(t, err)
+			assert.Equal(t, reserved, reservedSource(RawSource{Source: u}, hosts), src)
+		}
+	})
+
+	t.Run("mixed case, www and trailing dot", func(t *testing.T) {
+		for _, src := range []string{
+			"https://Auth.Example.COM/app",
+			"https://www.auth.example.com/app",
+			"https://auth.example.com./app",
+		} {
+			u, err := keys.NormalizeURL(src)
+			require.NoError(t, err)
+			assert.True(t, reservedSource(RawSource{Source: u}, hosts), src)
+		}
+	})
+
+	t.Run("mixed case configured host", func(t *testing.T) {
+		m, err := normalizeHostMap([]string{"https://Auth.Example.com"})
+		require.NoError(t, err)
+
+		u, err := keys.NormalizeURL("https://auth.example.com/x")
+		require.NoError(t, err)
+		assert.True(t, reservedSource(RawSource{Source: u}, m))
+	})
+}
