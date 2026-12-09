@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.0 (December 9, 2026)
+
+### Admin Changes
+
+* Complete oauth flow with sub-domain scoped session cookies
+  ([!30](https://github.com/llnl/wormhole-holepunch/pull/30))
+* `allow_all` authorization rule for static config
+  ([!32](https://github.com/llnl/wormhole-holepunch/pull/32))
+* `no_auth` option for static config
+  ([!28](https://github.com/llnl/wormhole-holepunch/pull/28))
+
+### Bug & Development Fixes
+
+* General improvements to Envoy snapshot and headers
+  ([!27](https://github.com/llnl/wormhole-holepunch/pull/27))
+* Migrate to new centralized charts repository
+  ([!29](https://github.com/llnl/wormhole-holepunch/pull/29))
+
 ## v0.2.3 (October 8, 2026)
 
 ### Admin Changes
