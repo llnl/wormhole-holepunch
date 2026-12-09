@@ -37,6 +37,9 @@ type RawSource struct {
 	// internal control set by static-source configuration or trusted source expanders and
 	// must never be decodable from the route registry (or any JSON).
 	NoAuth bool `json:"-" yaml:"-"`
+	// AllowAll bypasses user and group rules for an admin-defined static source.
+	// It must never be decodable from the route registry or its messages.
+	AllowAll bool `json:"-" yaml:"-"`
 	// Kind identifies the purpose of the route, used by xDS to select the route action and
 	// per-route filter configuration. Only oauthmngr's ExpandSources may establish anything
 	// other than the default RouteKindUpstream, it must never be decodable from the route
@@ -126,6 +129,7 @@ func (i *internal) convert(raw RawSource) authControls {
 		SourcePath:  requests.NormalizePath(raw.Source.URL),
 		CommunityID: raw.CommunityID,
 		NoAuth:      raw.NoAuth,
+		AllowAll:    raw.AllowAll,
 	}
 }
 

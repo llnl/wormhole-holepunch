@@ -21,7 +21,8 @@ type StaticSource struct {
 type staticRawSource struct {
 	RawSource
 
-	NoAuth bool `json:"no_auth" yaml:"no_auth"`
+	NoAuth   bool `json:"no_auth" yaml:"no_auth"`
+	AllowAll bool `json:"allow_all" yaml:"allow_all"`
 }
 
 // loadStaticFile parses a proposed static mappings files, decoding any
@@ -56,6 +57,7 @@ func loadStaticFile(ll logs.Logger, filename string, reservedHosts ...map[string
 	for _, s := range static.Sources {
 		rs := s.RawSource
 		rs.NoAuth = s.NoAuth
+		rs.AllowAll = s.AllowAll
 
 		if reservedSource(rs, hosts) {
 			return nil, fmt.Errorf("static source %s: %s uses reserved host %s",
@@ -63,7 +65,11 @@ func loadStaticFile(ll logs.Logger, filename string, reservedHosts ...map[string
 		}
 
 		if rs.NoAuth {
-			ll.Warn("authorization disabled for static source: " + rs.ID)
+			ll.Info("authorization disabled for static source: " + rs.ID)
+		}
+
+		if rs.AllowAll {
+			ll.Info("all users and groups allowed for static source: " + rs.ID)
 		}
 
 		sources = append(sources, rs)
