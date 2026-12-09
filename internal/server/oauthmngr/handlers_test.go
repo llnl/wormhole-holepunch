@@ -241,6 +241,46 @@ func Test_callback_CORS(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("nested subdomains", func(t *testing.T) {
+		const authOrigin = "https://auth.wormhole.example.com"
+		const appHost = "whoami.apps.example.com"
+
+		cfg := callbackConfig(oauthapi.SessionStoreCookie)
+		cfg.AuthDomain = "auth.wormhole.example.com"
+		require.NoError(t, cfg.validate())
+
+		flows := newLedger(t)
+		flows.EXPECT().AuthorizeCapture(gomock.Any(), ledger.AuthorizeRequest{
+			Nonce: testNonce, Authority: appHost, BindingSecret: "app-proof", Challenge: "challenge",
+		}).Return(nil)
+
+		d := &data{ll: ll, flows: flows, cfg: cfg}
+		handler := server.LoggingMiddleware(ll, http.HandlerFunc(d.callbackHandler))
+		for _, method := range []string{http.MethodOptions, http.MethodPost} {
+			t.Run(method, func(t *testing.T) {
+				req := httptest.NewRequest(method, paths.CallbackPrefix+"?nonce="+testNonce, nil)
+				req.Header.Set(keys.WormholeHostHeader, appHost)
+				req.Header.Set(keys.WormholeSchemeHeader, "https")
+				req.Header.Set(keys.OriginHeader, authOrigin)
+				if method == http.MethodOptions {
+					req.Header.Set(keys.AccessControlRequestMethodHeader, http.MethodPost)
+					req.Header.Set(keys.AccessControlRequestHeadersHeader, keys.WormholeOAuthProofHeader)
+				} else {
+					req.Header.Set(keys.SecFetchSiteHeader, "same-site")
+					req.Header.Set(keys.WormholeOAuthProofHeader, "challenge")
+					req.AddCookie(&http.Cookie{Name: oauthapi.BindingCookieName(testNonce), Value: "app-proof"})
+				}
+
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+
+				require.Equal(t, http.StatusNoContent, rec.Code)
+				assert.Equal(t, authOrigin, rec.Header().Get(keys.AccessControlAllowOriginHeader))
+				assert.Equal(t, "true", rec.Header().Get(keys.AccessControlAllowCredentialsHeader))
+			})
+		}
+	})
 }
 
 func Test_callback_capture(t *testing.T) {
