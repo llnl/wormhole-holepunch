@@ -68,6 +68,26 @@ func Test_RawSource_NoAuthNotEncodedToJSON(t *testing.T) {
 	assert.False(t, got[0].NoAuth)
 }
 
+func Test_RawSource_AllowAllNotTransferredThroughJSON(t *testing.T) {
+	for _, field := range []string{
+		`"allow_all": true`,
+		`"AllowAll": true`,
+		`"allowAll": true`,
+		`"allowall": true`,
+	} {
+		t.Run(field, func(t *testing.T) {
+			var source RawSource
+			require.NoError(t, json.Unmarshal([]byte("{"+field+"}"), &source))
+			assert.False(t, source.AllowAll)
+		})
+	}
+
+	b, err := json.Marshal(RawSource{AllowAll: true})
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "allow_all")
+	assert.NotContains(t, string(b), "AllowAll")
+}
+
 func Test_reservedSource(t *testing.T) {
 	tests := map[string]bool{
 		"https://foo.example.com/":    false,

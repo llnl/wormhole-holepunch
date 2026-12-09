@@ -168,6 +168,7 @@ type authControls struct {
 	Kind        string      `json:"kind"`
 	CommunityID string      `json:"community_id"`
 	NoAuth      bool        `json:"no_auth"`
+	AllowAll    bool        `json:"allow_all"`
 	Allowed     userDetails `json:"allowed"`
 	Disallowed  userDetails `json:"disallowed"`
 }
@@ -413,13 +414,18 @@ func authzContext(rs RawSource) map[string]string {
 //
 
 // enforce checks the proposed token context (user + group) against the authorization
-// rules established for the route, following the following priority:
+// rules established for the route. AllowAll bypasses all user and group rules;
+// otherwise the rules have the following priority:
 //  1. Explicit user deny (highest priority)
 //  2. Group deny
 //  3. Explicit user allow
 //  4. Group allow
 //  5. Deny by default (lowest priority)
 func (a authControls) enforce(tknCtx wormhole.TokenContext) *errs.StatusError {
+	if a.AllowAll {
+		return nil
+	}
+
 	username := tknCtx.Payload.Username
 	groups := tknCtx.Payload.Groups
 
