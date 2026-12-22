@@ -81,10 +81,9 @@ func Initialize(
 	ll logs.Logger,
 	opts ...Option,
 ) (Router, error) {
-	u, err := url.Parse(routeRegArgs.RegistryHost)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse URL %s: %w", routeRegArgs.RegistryHost, err)
-	}
+	// URLS established based upon administrative configurations.
+	tmpURL, _ := url.Parse(routeRegArgs.RegistryHost)
+	routesURL, _ := requests.JoinURLPath(tmpURL, routeRegArgs.RoutePath)
 
 	adminRedirectAllow, err := normalizeHostMap(routeRegArgs.RedirectAllowList)
 	if err != nil {
@@ -97,7 +96,7 @@ func Initialize(
 		ll:                 ll,
 		routePS:            routePS,
 		routeRegArgs:       routeRegArgs,
-		routesURL:          u.JoinPath(routeRegArgs.RoutePath).String(),
+		routesURL:          routesURL,
 		vv:                 rules.NewValidator(),
 
 		authCtls:      make(map[string]authControls),

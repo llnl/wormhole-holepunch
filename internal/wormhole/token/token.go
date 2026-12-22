@@ -75,7 +75,11 @@ func Initialize(
 	tokenSvcArgs args.TokenService,
 	oauth oauthmngr.Validator,
 ) Authenticator {
-	tokenURL, _ := url.Parse(tokenSvcArgs.TokenHost)
+	// URLS established based upon administrative configurations.
+	tmpURL, _ := url.Parse(tokenSvcArgs.TokenHost)
+	oauthExchangeURL, _ := requests.JoinURLPath(tmpURL, tokenSvcArgs.OauthExchangePath)
+	tokenExchangeURL, _ := requests.JoinURLPath(tmpURL, tokenSvcArgs.TokenExchangePath)
+	subtokenReqURL, _ := requests.JoinURLPath(tmpURL, tokenSvcArgs.SubtokenPath)
 
 	i := internal{
 		cipher:           cipher,
@@ -83,10 +87,10 @@ func Initialize(
 		kvStore:          kvStore,
 		ll:               ll,
 		oauth:            oauth,
-		oauthExchangeURL: tokenURL.JoinPath(tokenSvcArgs.OauthExchangePath).String(),
-		tokenExchangeURL: tokenURL.JoinPath(tokenSvcArgs.TokenExchangePath).String(),
+		oauthExchangeURL: oauthExchangeURL,
+		tokenExchangeURL: tokenExchangeURL,
 		tokenSvcArgs:     tokenSvcArgs,
-		subtokenReqURL:   tokenURL.JoinPath(tokenSvcArgs.SubtokenPath).String(),
+		subtokenReqURL:   subtokenReqURL,
 		validator:        rules.NewValidator(),
 	}
 
