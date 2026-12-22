@@ -223,3 +223,43 @@ func Test_NormalizePath(t *testing.T) {
 		})
 	}
 }
+
+func TestJoinURLPath(t *testing.T) {
+	t.Parallel()
+
+	t.Run("joins escaped path segment", func(t *testing.T) {
+		t.Parallel()
+
+		base, err := url.Parse("https://example.com/base")
+		assert.NoError(t, err)
+
+		got, err := JoinURLPath(base, "/api/route name")
+
+		assert.NoError(t, err)
+		assert.Equal(t, "https://example.com/base/api/route%20name", got)
+	})
+
+	t.Run("rejects traversal", func(t *testing.T) {
+		t.Parallel()
+
+		base, err := url.Parse("https://example.com/base")
+		assert.NoError(t, err)
+
+		got, err := JoinURLPath(base, "../admin")
+
+		assert.Error(t, err)
+		assert.Equal(t, "https://example.com/base", got)
+	})
+
+	t.Run("rejects absolute URL", func(t *testing.T) {
+		t.Parallel()
+
+		base, err := url.Parse("https://example.com/base")
+		assert.NoError(t, err)
+
+		got, err := JoinURLPath(base, "https://attacker.example.com/route")
+
+		assert.Error(t, err)
+		assert.Equal(t, "https://example.com/base", got)
+	})
+}

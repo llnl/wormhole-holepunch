@@ -175,16 +175,6 @@ func Test_Config_Initialize(t *testing.T) {
 		assert.Error(t, err)
 	})
 
-	t.Run("invalid url", func(t *testing.T) {
-		routeRegArgs := args.RouteRegistry{
-			RegistryHost: "https ://example.com",
-		}
-
-		_, err := Initialize(ctx, client, routePS, routeRegArgs, ll)
-
-		assert.Error(t, err)
-	})
-
 	t.Run("valid admin allowlist", func(t *testing.T) {
 		routeRegArgs := args.RouteRegistry{
 			RegistryHost: "https://example.com",

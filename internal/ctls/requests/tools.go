@@ -1,6 +1,8 @@
 package requests
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path"
@@ -118,4 +120,46 @@ func NormalizePath(src *url.URL) string {
 	}
 
 	return normalized
+}
+
+// JoinURLPath safely appends routePath to base as URL path segments.
+func JoinURLPath(base *url.URL, routePath string) (string, error) {
+	if base == nil {
+		return "", errors.New("base URL must not be nil")
+	}
+
+	if strings.TrimSpace(routePath) == "" {
+		return base.String(), nil
+	}
+
+	parsed, err := url.Parse(routePath)
+	if err != nil {
+		return base.String(), fmt.Errorf("failed to parse route path: %w", err)
+	}
+
+	if parsed.Scheme != "" || parsed.Host != "" || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return base.String(), errors.New("route path must contain only URL path segments")
+	}
+
+	pathSegments := make([]string, 0)
+
+	for segment := range strings.SplitSeq(strings.Trim(parsed.Path, "/"), "/") {
+		if segment == "." || segment == ".." || strings.Contains(segment, `\`) {
+			return base.String(), errors.New("route path contains an unsafe path segment")
+		}
+
+		if segment != "" {
+			pathSegments = append(pathSegments, segment)
+		}
+	}
+
+	if len(pathSegments) == 0 {
+		return base.String(), nil
+	}
+
+	joined := *base
+	joined.Path = strings.TrimRight(joined.Path, "/") + "/" + strings.Join(pathSegments, "/")
+	joined.RawPath = ""
+
+	return joined.String(), nil
 }
