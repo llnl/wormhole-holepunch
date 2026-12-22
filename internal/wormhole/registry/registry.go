@@ -15,15 +15,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nats-io/nats.go/jetstream"
-
 	"github.com/llnl/wormhole-holepunch/internal/args"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/errs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/keys"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/rules"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/pubsub"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole"
 )
 
@@ -76,7 +74,7 @@ func normalizeReservedHosts(hosts []string) map[string]struct{} {
 func Initialize(
 	ctx context.Context,
 	client requests.Client,
-	routePS streams.PubSub,
+	routePS pubsub.PubSub,
 	routeRegArgs args.RouteRegistry,
 	ll logs.Logger,
 	opts ...Option,
@@ -131,7 +129,7 @@ type internal struct {
 	adminRedirectAllow map[string]struct{}
 	client             requests.Client
 	ll                 logs.Logger
-	routePS            streams.PubSub
+	routePS            pubsub.PubSub
 	routeRegArgs       args.RouteRegistry
 	routesURL          string
 	staticSrc          []RawSource
@@ -242,7 +240,7 @@ func (i *internal) PublishSources(ctx context.Context) error {
 	return i.routePS.PublishSingleMsg(ctx, &sources)
 }
 
-func (i *internal) RefreshControls(msg jetstream.Msg) {
+func (i *internal) RefreshControls(msg pubsub.Message) {
 	var sources []RawSource
 
 	err := json.Unmarshal(msg.Data(), &sources)

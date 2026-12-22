@@ -19,12 +19,12 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/rules"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole"
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_logs"
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_requests"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 const (
@@ -187,9 +187,9 @@ func Test_internal_RequestHeader(t *testing.T) {
 						})
 					return m
 				}(),
-				kvStore: func() streams.KVStore {
+				kvStore: func() keyvalue.KVStore {
 					key := keyFoo
-					m := mock_streams.NewMockKVStore(ctrl)
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), key, gomock.Any()).Return(errors.New("not found"))
 					m.EXPECT().Put(gomock.Any(), key, gomock.Any()).Return(nil)
 					return m
@@ -226,9 +226,9 @@ func Test_internal_RequestHeader(t *testing.T) {
 						})
 					return m
 				}(),
-				kvStore: func() streams.KVStore {
+				kvStore: func() keyvalue.KVStore {
 					key := keyFoo
-					m := mock_streams.NewMockKVStore(ctrl)
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), key, gomock.Any()).Return(errors.New("internal error..."))
 					m.EXPECT().Put(gomock.Any(), key, gomock.Any()).Return(errors.New("internal error..."))
 					return m
@@ -261,8 +261,8 @@ func Test_internal_RequestHeader(t *testing.T) {
 						&requests.RequestFailedError{Err: errors.New("message"), StatusCode: http.StatusUnauthorized})
 					return m
 				}(),
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("not found"))
 					m.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 					return m
@@ -290,8 +290,8 @@ func Test_internal_RequestHeader(t *testing.T) {
 						&requests.RequestFailedError{Err: errors.New("message"), StatusCode: http.StatusInternalServerError})
 					return m
 				}(),
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("not found"))
 					// Due to the 500 status from the Token Service the ID should not be invalidated in the cache.
 					// m.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
@@ -331,11 +331,11 @@ func Test_internal_RequestHeader(t *testing.T) {
 		},
 		"cache hit": {
 			i: internal{
-				kvStore: func() streams.KVStore {
+				kvStore: func() keyvalue.KVStore {
 					key := keyFoo
-					m := mock_streams.NewMockKVStore(ctrl)
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), key, gomock.Any()).Return(nil).Do(
-						func(_ context.Context, _ string, v any) {
+						func(_ context.Context, _ string, v any, _ ...keyvalue.Option) {
 							if cs, ok := v.(*cache); ok {
 								cs.EncryptedToken = tokenFoo
 								cs.EncryptedJumpToken = "example.eyJzdWIiOiJ1c2VybmFtZSIsImdyb3VwcyI6WyJwcm9qMTIzIiwiZ3JwNDU2Il19.jwt"
@@ -370,11 +370,11 @@ func Test_internal_RequestHeader(t *testing.T) {
 		},
 		"cache hit (token miss-match)": {
 			i: internal{
-				kvStore: func() streams.KVStore {
+				kvStore: func() keyvalue.KVStore {
 					key := keyFoo
-					m := mock_streams.NewMockKVStore(ctrl)
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), key, gomock.Any()).Return(nil).Do(
-						func(_ context.Context, _ string, v any) {
+						func(_ context.Context, _ string, v any, _ ...keyvalue.Option) {
 							if cs, ok := v.(*cache); ok {
 								cs.EncryptedToken = idFoo + ".bar"
 								cs.EncryptedJumpToken = "example.eyJzdWIiOiJ1c2VybmFtZSIsImdyb3VwcyI6WyJwcm9qMTIzIiwiZ3JwNDU2Il19.jwt"
@@ -404,11 +404,11 @@ func Test_internal_RequestHeader(t *testing.T) {
 		},
 		"cache expired": {
 			i: internal{
-				kvStore: func() streams.KVStore {
+				kvStore: func() keyvalue.KVStore {
 					key := keyFoo
-					m := mock_streams.NewMockKVStore(ctrl)
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), key, gomock.Any()).Return(nil).Do(
-						func(_ context.Context, _ string, v any) {
+						func(_ context.Context, _ string, v any, _ ...keyvalue.Option) {
 							if cs, ok := v.(*cache); ok {
 								cs.decryptedJumpToken = "example.eyJzdWIiOiJ1c2VybmFtZSIsImdyb3VwcyI6WyJwcm9qMTIzIiwiZ3JwNDU2Il19.jwt"
 								cs.Payload = wormhole.TokenPayload{
@@ -439,11 +439,11 @@ func Test_internal_RequestHeader(t *testing.T) {
 		},
 		"cache disallowed": {
 			i: internal{
-				kvStore: func() streams.KVStore {
+				kvStore: func() keyvalue.KVStore {
 					key := keyFoo
-					m := mock_streams.NewMockKVStore(ctrl)
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), key, gomock.Any()).Return(nil).Do(
-						func(_ context.Context, _ string, v any) {
+						func(_ context.Context, _ string, v any, _ ...keyvalue.Option) {
 							if cs, ok := v.(*cache); ok {
 								cs.Disallowed = true
 							}
@@ -493,8 +493,8 @@ func Test_internal_InvalidateToken(t *testing.T) {
 	}{
 		"successful": {
 			i: internal{
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Put(gomock.Any(), keyFoo, gomock.Any()).Return(nil)
 					return m
 				}(),
@@ -508,8 +508,8 @@ func Test_internal_InvalidateToken(t *testing.T) {
 		},
 		"failed request": {
 			i: internal{
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Put(gomock.Any(), keyFoo, gomock.Any()).Return(errors.New("error msg"))
 					return m
 				}(),
@@ -546,8 +546,8 @@ func Test_internal_RemoveSubtoken(t *testing.T) {
 	}{
 		"successful": {
 			i: internal{
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Put(gomock.Any(), keyFoo, gomock.Any()).Return(nil)
 					m.EXPECT().Delete(gomock.Any(), keySub).Return(nil)
 					return m
@@ -563,8 +563,8 @@ func Test_internal_RemoveSubtoken(t *testing.T) {
 		},
 		"failed request": {
 			i: internal{
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Put(gomock.Any(), keyFoo, gomock.Any()).Return(nil)
 					m.EXPECT().Delete(gomock.Any(), keySub).Return(errors.New("error msg"))
 					return m

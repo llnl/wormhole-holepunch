@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/oauthapi"
 )
 
@@ -43,7 +43,7 @@ func (l *Store) ResolveHostSession(ctx context.Context, handle, host string) (st
 
 	var s hostSession
 	if err := l.kvStore.Get(ctx, key, &s); err != nil {
-		if errors.Is(err, streams.ErrKeyNotFound) {
+		if errors.Is(err, keyvalue.ErrKeyNotFound) {
 			return "", ErrSessionUnavailable
 		}
 
@@ -83,7 +83,7 @@ func (l *Store) issueHostSession(ctx context.Context, host, proxySession string)
 		ExpiresAt:    time.Now().Add(l.sessionTTL),
 	}
 
-	if err := l.kvStore.CreateWithTTL(ctx, hostSessionKeyPrefix+hash, rec, l.sessionTTL); err != nil {
+	if err := l.kvStore.Create(ctx, hostSessionKeyPrefix+hash, rec, keyvalue.WithTTL(l.sessionTTL)); err != nil {
 		return "", fmt.Errorf("failed to store oauth host session: %w", err)
 	}
 

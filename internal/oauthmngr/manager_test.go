@@ -15,9 +15,9 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/keys"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_requests"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 var ll = logs.InitializeDiscard()
@@ -41,8 +41,8 @@ func echoProxy(ctrl *gomock.Controller) requests.Client {
 
 // mockKVStore to return anything. For tests that require specific behavior, you should set up
 // expectations on the mock.
-func mockKVStore(ctrl *gomock.Controller) streams.KVStore {
-	m := mock_streams.NewMockKVStore(ctrl)
+func mockKVStore(ctrl *gomock.Controller) keyvalue.KVStore {
+	m := mock_stores.NewMockKVStore(ctrl)
 	m.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	m.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("cache miss")).AnyTimes()
 	m.EXPECT().Delete(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()

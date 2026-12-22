@@ -22,7 +22,7 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/errs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole/registry"
 )
 
@@ -85,7 +85,7 @@ func Disabled() Validator {
 // Initialize returns a Validator for the configured strategy.
 // The client resolves oauth2-proxy sessions, and the KV store holds middleware nonces.
 func Initialize(
-	kvStore streams.KVStore,
+	kvStore keyvalue.KVStore,
 	client requests.Client,
 	ll logs.Logger,
 	oauthArgs args.OauthManagement,

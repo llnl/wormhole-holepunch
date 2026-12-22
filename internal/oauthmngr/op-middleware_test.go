@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,11 +20,11 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/keys"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/paths"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/ledger"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/oauthapi"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole/registry"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 const (
@@ -48,7 +47,7 @@ func middlewareArgs() args.OauthManagement {
 	}
 }
 
-func newTestMiddlewareManager(t *testing.T, kvStore streams.KVStore) *middlewareManager {
+func newTestMiddlewareManager(t *testing.T, kvStore keyvalue.KVStore) *middlewareManager {
 	t.Helper()
 
 	m, err := newMiddlewareManager(kvStore, echoProxy(gomock.NewController(t)), ll, middlewareArgs())
@@ -212,8 +211,8 @@ func Test_middlewareManager_PrepareAuthRedirect(t *testing.T) {
 	})
 
 	t.Run("store failure is an internal error", func(t *testing.T) {
-		kv := mock_streams.NewMockKVStore(ctrl)
-		kv.EXPECT().CreateWithTTL(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("boom"))
+		kv := mock_stores.NewMockKVStore(ctrl)
+		kv.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("boom"))
 		m := newTestMiddlewareManager(t, kv)
 
 		_, sErr := m.PrepareAuthRedirect(context.Background(), "https://foo.example.com/app", details)
@@ -338,7 +337,7 @@ func Test_middlewareManager_ValidateCookies(t *testing.T) {
 	})
 
 	t.Run("a store outage is an internal error, not a new sign-in", func(t *testing.T) {
-		kv := mock_streams.NewMockKVStore(ctrl)
+		kv := mock_stores.NewMockKVStore(ctrl)
 		kv.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("nats unavailable"))
 		m := newTestMiddlewareManager(t, kv)
 
@@ -349,7 +348,7 @@ func Test_middlewareManager_ValidateCookies(t *testing.T) {
 	})
 }
 
-// memKVStore is an in-memory streams.KVStore with revision checks, ignoring TTLs.
+// memKVStore is an in-memory keyvalue.KVStore with revision checks, ignoring TTLs.
 type memKVStore struct {
 	mu       sync.Mutex
 	data     map[string][]byte
@@ -372,16 +371,12 @@ func (s *memKVStore) AllKeys(context.Context) ([]string, error) {
 	return keys, nil
 }
 
-func (s *memKVStore) Create(ctx context.Context, key string, val any) error {
-	return s.CreateWithTTL(ctx, key, val, 0)
-}
-
-func (s *memKVStore) CreateWithTTL(_ context.Context, key string, val any, _ time.Duration) error {
+func (s *memKVStore) Create(_ context.Context, key string, val any, _ ...keyvalue.Option) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, ok := s.data[key]; ok {
-		return streams.ErrKeyExists
+		return keyvalue.ErrKeyExists
 	}
 
 	return s.store(key, val)
@@ -397,39 +392,31 @@ func (s *memKVStore) Delete(_ context.Context, key string) error {
 	return nil
 }
 
-func (s *memKVStore) Get(ctx context.Context, key string, val any) error {
-	_, err := s.GetWithRevision(ctx, key, val)
-	return err
-}
-
-func (s *memKVStore) GetWithRevision(_ context.Context, key string, val any) (uint64, error) {
+func (s *memKVStore) Get(_ context.Context, key string, val any, opts ...keyvalue.Option) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	b, ok := s.data[key]
 	if !ok {
-		return 0, streams.ErrKeyNotFound
+		return keyvalue.ErrKeyNotFound
 	}
 
-	return s.revision[key], json.Unmarshal(b, val)
+	if err := json.Unmarshal(b, val); err != nil {
+		return err
+	}
+	config := keyvalue.ResolveOptions(opts...)
+	if config.RevisionOut != nil {
+		*config.RevisionOut = s.revision[key]
+	}
+	return nil
 }
 
-func (s *memKVStore) Put(_ context.Context, key string, val any) error {
+func (s *memKVStore) Put(_ context.Context, key string, val any, opts ...keyvalue.Option) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.store(key, val)
-}
-
-func (s *memKVStore) UpdateWithRevision(ctx context.Context, key string, val any, revision uint64) error {
-	return s.UpdateWithRevisionTTL(ctx, key, val, revision, 0)
-}
-
-func (s *memKVStore) UpdateWithRevisionTTL(_ context.Context, key string, val any, revision uint64, _ time.Duration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.revision[key] != revision {
+	config := keyvalue.ResolveOptions(opts...)
+	if config.RevisionSet && s.revision[key] != config.Revision {
 		return errors.New("revision mismatch")
 	}
 

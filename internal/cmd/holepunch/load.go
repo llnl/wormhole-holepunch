@@ -10,14 +10,16 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/aescipher"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/pubsub"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole/registry"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole/token"
 )
 
 func loadAuthenticator(
-	kvStore streams.KVStore,
+	kvStore keyvalue.KVStore,
 	ll logs.Logger,
 	oauth oauthmngr.Validator,
 ) token.Authenticator {
@@ -63,7 +65,7 @@ func loadOTEL(
 func loadRegistry(
 	ctx context.Context,
 	ll logs.Logger,
-	routePS streams.PubSub,
+	routePS pubsub.PubSub,
 	opts ...registry.Option,
 ) registry.Router {
 	opts = append(opts, registry.WithReservedHosts(oauthArgs.UserAuthURL))
@@ -96,14 +98,14 @@ func sessionBucketTTL() time.Duration {
 func loadOauth(
 	ctx context.Context,
 	ll logs.Logger,
-	streamClient *streams.Client,
+	streamClient *stores.Client,
 ) oauthmngr.Validator {
-	var sessionStore streams.KVStore
+	var sessionStore keyvalue.KVStore
 
 	if oauthArgs.Strategy == oauthmngr.StrategyOauth2ProxyMiddleware {
 		var err error
 
-		sessionStore, err = streamClient.InitializeSessions(ctx, sessionBucketTTL(), oauthArgs.FlowStoreMaxBytes)
+		sessionStore, err = keyvalue.InitializeSessions(ctx, streamClient, sessionBucketTTL(), oauthArgs.FlowStoreMaxBytes)
 		if err != nil {
 			log.Fatalf("failed to initialize session store: %s", err.Error())
 		}
