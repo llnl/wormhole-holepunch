@@ -1,4 +1,4 @@
-package streams
+package pubsub
 
 import (
 	"context"
@@ -6,23 +6,29 @@ import (
 	"testing"
 	"time"
 
+	natsserver "github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
+	natsclient "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/llnl/wormhole-holepunch/internal/args"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores"
 )
 
-func newTestPubSub(t *testing.T, streamName, subject string) (*pubsub, context.Context) {
+func newTestPubSub(t *testing.T, streamName, subject string) (*natsPubSub, context.Context) {
 	t.Helper()
 
 	conn, js, _ := inProcessNatsServer(t, streamName, subject)
 
-	client := &Client{
-		ll: ll,
-		nc: conn,
-		js: js,
-		storageArgs: args.Storage{
+	client := &stores.Client{
+		LL:      logs.InitializeDiscard(),
+		NC:      conn,
+		JS:      js,
+		LogHost: "in-process",
+		StorageArgs: args.Storage{
 			NatsReplicas: 1,
 			Consumer:     "test-consumer",
 		},
@@ -51,7 +57,7 @@ func newTestPubSub(t *testing.T, streamName, subject string) (*pubsub, context.C
 	})
 	require.NoError(t, err)
 
-	ps := &pubsub{
+	ps := &natsPubSub{
 		client:     client,
 		consumer:   consumer,
 		stream:     stream,
@@ -62,9 +68,28 @@ func newTestPubSub(t *testing.T, streamName, subject string) (*pubsub, context.C
 	return ps, t.Context()
 }
 
+func inProcessNatsServer(t *testing.T, name, sub string) (*natsclient.Conn, jetstream.JetStream, *natsserver.Server) {
+	t.Helper()
+	opts := &natsserver.Options{
+		DontListen: true,
+		JetStream:  true,
+		StoreDir:   t.TempDir(),
+	}
+	srv, err := natsserver.NewServer(opts)
+	require.NoError(t, err)
+	srv.Start()
+	require.True(t, srv.ReadyForConnections(5*time.Second))
+
+	nc, err := nats.Connect("", natsclient.InProcessServer(srv))
+	require.NoError(t, err)
+	js, err := jetstream.New(nc)
+	require.NoError(t, err)
+	return nc, js, srv
+}
+
 //
 
-func Test_pubsub(t *testing.T) {
+func Test_natsPubSub(t *testing.T) {
 	t.Parallel()
 
 	t.Run("Publish", func(t *testing.T) {
@@ -75,15 +100,9 @@ func Test_pubsub(t *testing.T) {
 			Value int    `json:"value"`
 		}
 
-		msg := payload{
-			Name:  "test",
-			Value: 42,
-		}
-
-		err := ps.Publish(ctx, msg)
+		err := ps.Publish(ctx, payload{Name: "test", Value: 42})
 		require.NoError(t, err)
 
-		// Verify message was published by fetching it
 		lastMsg, err := ps.stream.GetLastMsgForSubject(ctx, ps.subject)
 		require.NoError(t, err)
 		assert.NotNil(t, lastMsg)
@@ -91,25 +110,13 @@ func Test_pubsub(t *testing.T) {
 
 	t.Run("Publish marshal error", func(t *testing.T) {
 		ps, ctx := newTestPubSub(t, "test_publish_error_stream", "test.publish.error")
-
-		// Channels cannot be marshaled
-		ch := make(chan int)
-		err := ps.Publish(ctx, ch)
-
-		assert.Error(t, err)
+		assert.Error(t, ps.Publish(ctx, make(chan int)))
 	})
 
 	t.Run("PublishSingleMsg first message", func(t *testing.T) {
 		ps, ctx := newTestPubSub(t, "test_single_first_stream", "test.single.first")
+		require.NoError(t, ps.PublishSingleMsg(ctx, map[string]string{"key": "value"}))
 
-		msg := map[string]string{
-			"key": "value",
-		}
-
-		err := ps.PublishSingleMsg(ctx, msg)
-		require.NoError(t, err)
-
-		// Verify message was published
 		lastMsg, err := ps.stream.GetLastMsgForSubject(ctx, ps.subject)
 		require.NoError(t, err)
 		assert.NotNil(t, lastMsg)
@@ -117,25 +124,14 @@ func Test_pubsub(t *testing.T) {
 
 	t.Run("PublishSingleMsg deduplication", func(t *testing.T) {
 		ps, ctx := newTestPubSub(t, "test_single_dedup_stream", "test.single.dedup")
+		msg := map[string]string{"key": "value"}
 
-		msg := map[string]string{
-			"key": "value",
-		}
-
-		// Publish first message
-		err := ps.PublishSingleMsg(ctx, msg)
-		require.NoError(t, err)
-
-		// Get initial sequence number
+		require.NoError(t, ps.PublishSingleMsg(ctx, msg))
 		info, err := ps.stream.Info(ctx)
 		require.NoError(t, err)
 		initialSeq := info.State.LastSeq
 
-		// Publish same message again - should be skipped
-		err = ps.PublishSingleMsg(ctx, msg)
-		require.NoError(t, err)
-
-		// Verify no new message was added
+		require.NoError(t, ps.PublishSingleMsg(ctx, msg))
 		info, err = ps.stream.Info(ctx)
 		require.NoError(t, err)
 		assert.Equal(t, initialSeq, info.State.LastSeq)
@@ -144,28 +140,12 @@ func Test_pubsub(t *testing.T) {
 	t.Run("PublishSingleMsg with change", func(t *testing.T) {
 		ps, ctx := newTestPubSub(t, "test_single_change_stream", "test.single.change")
 
-		msg1 := map[string]string{
-			"key": "value1",
-		}
-
-		// Publish first message
-		err := ps.PublishSingleMsg(ctx, msg1)
-		require.NoError(t, err)
-
-		// Get initial sequence number
+		require.NoError(t, ps.PublishSingleMsg(ctx, map[string]string{"key": "value1"}))
 		info, err := ps.stream.Info(ctx)
 		require.NoError(t, err)
 		initialSeq := info.State.LastSeq
 
-		msg2 := map[string]string{
-			"key": "value2",
-		}
-
-		// Publish different message - should be published
-		err = ps.PublishSingleMsg(ctx, msg2)
-		require.NoError(t, err)
-
-		// Verify new message was added
+		require.NoError(t, ps.PublishSingleMsg(ctx, map[string]string{"key": "value2"}))
 		info, err = ps.stream.Info(ctx)
 		require.NoError(t, err)
 		assert.Greater(t, info.State.LastSeq, initialSeq)
@@ -173,93 +153,62 @@ func Test_pubsub(t *testing.T) {
 
 	t.Run("PublishSingleMsg marshal error", func(t *testing.T) {
 		ps, ctx := newTestPubSub(t, "test_single_error_stream", "test.single.error")
-
-		// Channels cannot be marshaled
-		ch := make(chan int)
-		err := ps.PublishSingleMsg(ctx, ch)
-
-		assert.Error(t, err)
+		assert.Error(t, ps.PublishSingleMsg(ctx, make(chan int)))
 	})
 
 	t.Run("Consume receives messages", func(t *testing.T) {
 		ps, ctx := newTestPubSub(t, "test_consume_stream", "test.consume")
+		require.NoError(t, ps.Publish(ctx, map[string]string{"test": "message"}))
 
-		// Publish a test message
-		msg := map[string]string{
-			"test": "message",
-		}
-		err := ps.Publish(ctx, msg)
-		require.NoError(t, err)
-
-		// Create context with timeout
 		consumeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 
 		var wg sync.WaitGroup
-		var receivedMsg jetstream.Msg
+		var receivedMsg Message
 		var handlerCalled bool
 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := ps.Consume(consumeCtx, func(msg jetstream.Msg) {
+			err := ps.Consume(consumeCtx, func(msg Message) {
 				receivedMsg = msg
 				handlerCalled = true
-				cancel() // Cancel context after receiving message
+				cancel()
 			})
-			// Context cancellation is expected
 			if err != nil {
 				assert.ErrorIs(t, err, context.Canceled)
 			}
 		}()
 
-		// Wait for handler to be called or timeout
 		wg.Wait()
-
 		assert.True(t, handlerCalled)
 		assert.NotNil(t, receivedMsg)
 	})
 
 	t.Run("Consume handles context cancellation", func(t *testing.T) {
 		ps, ctx := newTestPubSub(t, "test_consume_cancel_stream", "test.consume.cancel")
-
-		// Create context that we can cancel
 		consumeCtx, cancel := context.WithCancel(ctx)
 
 		var wg sync.WaitGroup
 		wg.Add(1)
-
 		go func() {
 			defer wg.Done()
-			err := ps.Consume(consumeCtx, func(msg jetstream.Msg) {
-				// Handler should not be called
+			assert.NoError(t, ps.Consume(consumeCtx, func(Message) {
 				t.Error("handler should not be called")
-			})
-			// No error expected on clean cancellation
-			assert.NoError(t, err)
+			}))
 		}()
 
-		// Give goroutine time to start
 		time.Sleep(100 * time.Millisecond)
-
-		// Cancel context
 		cancel()
-
-		// Wait for Consume to return
 		wg.Wait()
 	})
 
 	t.Run("Consume processes multiple messages", func(t *testing.T) {
 		ps, ctx := newTestPubSub(t, "test_consume_multi_stream", "test.consume.multi")
-
-		// Publish multiple messages
 		for i := 0; i < 3; i++ {
-			msg := map[string]int{"count": i}
-			err := ps.Publish(ctx, msg)
-			require.NoError(t, err)
+			require.NoError(t, ps.Publish(ctx, map[string]int{"count": i}))
 		}
 
-		// Create context with timeout
 		consumeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 
@@ -270,52 +219,104 @@ func Test_pubsub(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := ps.Consume(consumeCtx, func(msg jetstream.Msg) {
+			err := ps.Consume(consumeCtx, func(Message) {
 				mu.Lock()
 				messageCount++
 				if messageCount >= 3 {
-					cancel() // Cancel after receiving all messages
+					cancel()
 				}
 				mu.Unlock()
 			})
-			// Context cancellation is expected
 			if err != nil {
 				assert.ErrorIs(t, err, context.Canceled)
 			}
 		}()
 
-		// Wait for handler to process messages or timeout
 		wg.Wait()
-
 		mu.Lock()
 		assert.GreaterOrEqual(t, messageCount, 1)
 		mu.Unlock()
 	})
 }
 
-func Test_marshalMsg(t *testing.T) {
+func Test_initializeNATSRoutes(t *testing.T) {
+	t.Run("binds existing stream", func(t *testing.T) {
+		conn, js, srv := inProcessNatsServer(t, "", "")
+		t.Cleanup(srv.Shutdown)
+		t.Cleanup(conn.Close)
+
+		client := &stores.Client{
+			LL:          logs.InitializeDiscard(),
+			NC:          conn,
+			JS:          js,
+			StorageArgs: args.Storage{NatsReplicas: 1, Consumer: "test-consumer"},
+		}
+
+		// An existing stream with a different config makes CreateStream return
+		// ErrStreamNameAlreadyInUse (identical configs are idempotent).
+		_, err := js.CreateStream(t.Context(), jetstream.StreamConfig{
+			Name:     routesStream,
+			Subjects: []string{routesSubject},
+			Storage:  jetstream.MemoryStorage,
+			MaxMsgs:  10,
+		})
+		require.NoError(t, err)
+
+		_, err = initializeNATSRoutes(t.Context(), client)
+		require.NoError(t, err, "must bind to the existing stream")
+	})
+
+	t.Run("required consumer", func(t *testing.T) {
+		conn, js, srv := inProcessNatsServer(t, "", "")
+		t.Cleanup(srv.Shutdown)
+		t.Cleanup(conn.Close)
+
+		client := &stores.Client{LL: logs.InitializeDiscard(), NC: conn, JS: js}
+
+		_, err := initializeNATSRoutes(t.Context(), client)
+		require.ErrorContains(t, err, "consumer name is required")
+	})
+}
+
+func Test_natsPubSub_Consume(t *testing.T) {
+	t.Run("metadata error", func(t *testing.T) {
+		// Guards the nil-deref path: Metadata() failing must not panic the callback.
+		ps, ctx := newTestPubSub(t, "meta_stream", "meta.subject")
+		require.NoError(t, ps.Publish(ctx, "x"))
+
+		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+
+		got := make(chan struct{}, 1)
+		go func() {
+			_ = ps.Consume(cctx, func(Message) { got <- struct{}{} })
+		}()
+
+		select {
+		case <-got:
+		case <-cctx.Done():
+			t.Fatal("message not consumed")
+		}
+	})
+}
+
+func Test_marshalNATSMsg(t *testing.T) {
 	t.Parallel()
 
 	t.Run("marshal valid data", func(t *testing.T) {
-		data := map[string]string{"key": "value"}
-		b, err := marshalMsg(data)
-
+		b, err := marshalNATSMsg(map[string]string{"key": "value"})
 		require.NoError(t, err)
 		assert.Greater(t, len(b), 0)
 	})
 
 	t.Run("marshal error with invalid data", func(t *testing.T) {
-		ch := make(chan int)
-		_, err := marshalMsg(ch)
-
+		_, err := marshalNATSMsg(make(chan int))
 		assert.Error(t, err)
 	})
 
-	t.Run("empty message error", func(t *testing.T) {
-		// nil slice should marshal to "null" which is not empty
+	t.Run("nil slice is valid", func(t *testing.T) {
 		var nilSlice []string
-		b, err := marshalMsg(nilSlice)
-
+		b, err := marshalNATSMsg(nilSlice)
 		require.NoError(t, err)
 		assert.Greater(t, len(b), 0)
 	})

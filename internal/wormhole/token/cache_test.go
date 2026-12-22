@@ -9,7 +9,7 @@ import (
 
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_aescipher"
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_logs"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 func Test_internal_mustDecrypt(t *testing.T) {
@@ -23,7 +23,7 @@ func Test_internal_mustDecrypt(t *testing.T) {
 		cipher := mock_aescipher.NewMockCipherer(ctrl)
 		cipher.EXPECT().Decrypt("token").Return("", errors.New("error msg"))
 
-		kvStore := mock_streams.NewMockKVStore(ctrl)
+		kvStore := mock_stores.NewMockKVStore(ctrl)
 		kvStore.EXPECT().Delete(gomock.Any(), "key")
 
 		i := internal{

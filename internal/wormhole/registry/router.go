@@ -3,12 +3,11 @@ package registry
 import (
 	"context"
 
-	"github.com/nats-io/nats.go/jetstream"
-
 	"github.com/llnl/wormhole-holepunch/internal/ctls/errs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/keys"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/pubsub"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole"
 )
 
@@ -63,7 +62,7 @@ type Router interface {
 
 	// RefreshControls safely updates the underlying internal structures used to manage
 	// the known routes and how they are enforced.
-	RefreshControls(msg jetstream.Msg)
+	RefreshControls(msg pubsub.Message)
 
 	// ReportControlsJSON generate JSON output for those currently identified.
 	ReportControlsJSON() []byte

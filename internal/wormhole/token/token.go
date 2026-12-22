@@ -13,7 +13,7 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/rules"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole"
 )
@@ -53,7 +53,7 @@ type Authenticator interface {
 type internal struct {
 	cipher  aescipher.Cipherer
 	client  requests.Client
-	kvStore streams.KVStore
+	kvStore keyvalue.KVStore
 	ll      logs.Logger
 	// oauth authenticates requests lacking a WAT through session cookies, and starts a new
 	// OAuth flow when they are missing or no longer valid.
@@ -70,7 +70,7 @@ type internal struct {
 // OAuth is not supported.
 func Initialize(
 	cipher aescipher.Cipherer,
-	kvStore streams.KVStore,
+	kvStore keyvalue.KVStore,
 	ll logs.Logger,
 	tokenSvcArgs args.TokenService,
 	oauth oauthmngr.Validator,

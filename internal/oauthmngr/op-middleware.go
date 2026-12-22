@@ -14,7 +14,7 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/paths"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/ledger"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/oauthapi"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/proxyauth"
@@ -41,7 +41,7 @@ type middlewareManager struct {
 }
 
 func newMiddlewareManager(
-	kvStore streams.KVStore,
+	kvStore keyvalue.KVStore,
 	client requests.Client,
 	ll logs.Logger,
 	oauthArgs args.OauthManagement,

@@ -20,7 +20,7 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole"
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_requests"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 const (
@@ -105,7 +105,7 @@ func establishTestRouter(t *testing.T, ctrl *gomock.Controller) Router {
 	}
 
 	// Not currently required in a universal way across tests.
-	routePS := mock_streams.NewMockPubSub(ctrl)
+	routePS := mock_stores.NewMockPubSub(ctrl)
 
 	got, err := Initialize(context.Background(), client, routePS, routeRegArgs, logs.InitializeDiscard())
 	if err != nil {
@@ -150,7 +150,7 @@ func Test_Config_Initialize(t *testing.T) {
 	ctx := context.Background()
 	ll := logs.InitializeDiscard()
 	client := mock_requests.NewMockClient(ctrl)
-	routePS := mock_streams.NewMockPubSub(ctrl)
+	routePS := mock_stores.NewMockPubSub(ctrl)
 
 	t.Run("valid static config", func(t *testing.T) {
 		routeRegArgs := args.RouteRegistry{
@@ -223,7 +223,7 @@ func Test_internal_AsyncFetchSources(t *testing.T) {
 			},
 		)
 
-		routePS := mock_streams.NewMockPubSub(ctrl)
+		routePS := mock_stores.NewMockPubSub(ctrl)
 		routePS.EXPECT().PublishSingleMsg(gomock.Any(), gomock.Any()).Return(nil)
 
 		i.routePS = routePS
@@ -606,7 +606,7 @@ func Test_internal_NoAuth(t *testing.T) {
 
 		var published []byte
 
-		routePS := mock_streams.NewMockPubSub(ctrl)
+		routePS := mock_stores.NewMockPubSub(ctrl)
 		routePS.EXPECT().PublishSingleMsg(gomock.Any(), gomock.Any()).DoAndReturn(
 			func(_ context.Context, v any) error {
 				published, _ = json.Marshal(v)
@@ -645,7 +645,7 @@ func Test_internal_PublishSources(t *testing.T) {
 			},
 		)
 
-		routePS := mock_streams.NewMockPubSub(ctrl)
+		routePS := mock_stores.NewMockPubSub(ctrl)
 		routePS.EXPECT().PublishSingleMsg(gomock.Any(), gomock.Any()).Return(nil)
 
 		i.routePS = routePS
@@ -814,7 +814,7 @@ func Test_WithSourceExpander(t *testing.T) {
 	got, err := Initialize(
 		context.Background(),
 		mock_requests.NewMockClient(ctrl),
-		mock_streams.NewMockPubSub(ctrl),
+		mock_stores.NewMockPubSub(ctrl),
 		args.RouteRegistry{RegistryHost: tarURL, StaticCfg: "../../../test/data/static.yaml"},
 		logs.InitializeDiscard(),
 		WithSourceExpander(expander),
@@ -863,7 +863,7 @@ func Test_updateCtls_rejectsReservedHost(t *testing.T) {
 	got, err := Initialize(
 		context.Background(),
 		mock_requests.NewMockClient(ctrl),
-		mock_streams.NewMockPubSub(ctrl),
+		mock_stores.NewMockPubSub(ctrl),
 		args.RouteRegistry{RegistryHost: tarURL},
 		logs.InitializeDiscard(),
 		WithSourceExpander(func(sources []RawSource) []RawSource {

@@ -19,12 +19,12 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/paths"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/rules"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole/registry"
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_requests"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 func Test_reqTokenKey(t *testing.T) {
@@ -163,10 +163,10 @@ func (s *stubValidator) ValidateCookies(context.Context, requests.RequestDetails
 const testJumpToken = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl9pZCI6ImM1MjBjMDhjLTAzMjUtNDhjNC04YmQxLTU3YmRlOGM3YzM4MiIsInN1YiI6ImZvbyIsImdyb3VwcyI6WyJwcm9qZWN0MSIsInByb2plY3QyIl0sImR1aWQiOiIxMjM0NTY3ODkiLCJleHAiOjI2MzU2NDk4NTIuNTU2NjgzfQ.placeholder"
 
 // cachedSession establishes a KV store holding a cached session for the access token.
-func cachedSession(ctrl *gomock.Controller, key, accessToken string) streams.KVStore {
-	m := mock_streams.NewMockKVStore(ctrl)
+func cachedSession(ctrl *gomock.Controller, key, accessToken string) keyvalue.KVStore {
+	m := mock_stores.NewMockKVStore(ctrl)
 	m.EXPECT().Get(gomock.Any(), key, gomock.Any()).Return(nil).Do(
-		func(_ context.Context, _ string, v any) {
+		func(_ context.Context, _ string, v any, _ ...keyvalue.Option) {
 			if cs, ok := v.(*cache); ok {
 				cs.EncryptedToken = accessToken
 				cs.EncryptedJumpToken = testJumpToken
@@ -212,8 +212,8 @@ func Test_internal_oauthFlow(t *testing.T) {
 					})
 				return m
 			}(),
-			kvStore: func() streams.KVStore {
-				m := mock_streams.NewMockKVStore(ctrl)
+			kvStore: func() keyvalue.KVStore {
+				m := mock_stores.NewMockKVStore(ctrl)
 				m.EXPECT().Get(gomock.Any(), key, gomock.Any()).Return(errors.New("not found"))
 				m.EXPECT().Put(gomock.Any(), key, gomock.Any()).Return(nil)
 				return m

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/oauthapi"
 )
 
@@ -42,7 +42,7 @@ type Ledger interface {
 // host sessions issued by Redeem. Flows and host sessions share one KV bucket.
 type Store struct {
 	authDomain string
-	kvStore    streams.KVStore
+	kvStore    keyvalue.KVStore
 	ll         logs.Logger
 	nonceTTL   time.Duration
 	sessionTTL time.Duration
@@ -51,7 +51,7 @@ type Store struct {
 // New creates a Store using the shared KV store. Both TTLs must be at least one
 // second, the smallest per-key TTL NATS supports.
 func New(
-	kvStore streams.KVStore,
+	kvStore keyvalue.KVStore,
 	ll logs.Logger,
 	authDomain string,
 	nonceTTL time.Duration,
@@ -251,7 +251,7 @@ func (l *Store) Mint(ctx context.Context, req MintRequest) (MintResult, error) {
 	}
 
 	// Create never overwrites, so a colliding nonce can't replace another browser's flow.
-	if err := l.kvStore.CreateWithTTL(ctx, flowKeyPrefix+nonce, rec, l.nonceTTL); err != nil {
+	if err := l.kvStore.Create(ctx, flowKeyPrefix+nonce, rec, keyvalue.WithTTL(l.nonceTTL)); err != nil {
 		return MintResult{}, fmt.Errorf("failed to store nonce: %w", err)
 	}
 
@@ -313,7 +313,10 @@ func (l *Store) transition(
 	}
 
 	// Carry the remaining flow lifetime; a plain update would use the bucket TTL.
-	if err := l.kvStore.UpdateWithRevisionTTL(ctx, key, rec, revision, l.remainingTTL(original.CreatedAt)); err != nil {
+	if err := l.kvStore.Put(ctx, key, rec,
+		keyvalue.WithRevision(revision),
+		keyvalue.WithTTL(l.remainingTTL(original.CreatedAt)),
+	); err != nil {
 		// Usually a lost race against a concurrent request for the same flow; the store's
 		// error says when it is something else, such as per-key TTLs being unsupported.
 		ll.WarnCtx(ctx, fmt.Sprintf("ledger %s rejected: flow update failed (concurrent modification or store error): %s",
@@ -335,7 +338,9 @@ func (l *Store) readFlow(ctx context.Context, op, nonce string, from flowState) 
 
 	var rec flowRecord
 
-	revision, err := l.kvStore.GetWithRevision(ctx, key, &rec)
+	var revision uint64
+
+	err := l.kvStore.Get(ctx, key, &rec, keyvalue.WithRevisionOut(&revision))
 	if err != nil {
 		ll.WarnCtx(ctx, fmt.Sprintf("ledger %s rejected: flow not found (expired, already redeemed, or unknown): %s",
 			op, err))

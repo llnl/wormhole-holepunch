@@ -16,9 +16,9 @@ import (
 	errs "github.com/llnl/wormhole-holepunch/internal/ctls/errs"
 	logs "github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	requests "github.com/llnl/wormhole-holepunch/internal/ctls/requests"
+	pubsub "github.com/llnl/wormhole-holepunch/internal/ctls/stores/pubsub"
 	wormhole "github.com/llnl/wormhole-holepunch/internal/wormhole"
 	registry "github.com/llnl/wormhole-holepunch/internal/wormhole/registry"
-	jetstream "github.com/nats-io/nats.go/jetstream"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -115,7 +115,7 @@ func (mr *MockRouterMockRecorder) PublishSources(ctx any) *gomock.Call {
 }
 
 // RefreshControls mocks base method.
-func (m *MockRouter) RefreshControls(msg jetstream.Msg) {
+func (m *MockRouter) RefreshControls(msg pubsub.Message) {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "RefreshControls", msg)
 }

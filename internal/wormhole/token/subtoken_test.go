@@ -14,10 +14,10 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/ctls/keys"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/requests"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole"
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_requests"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 func Test_internal_SubtokenFlow(t *testing.T) {
@@ -81,10 +81,10 @@ func Test_internal_SubtokenFlow(t *testing.T) {
 		"cache hit": {
 			i: internal{
 				tokenSvcArgs: defaultArgs,
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), keySub, gomock.Any()).Return(nil).Do(
-						func(_ context.Context, _ string, v any) {
+						func(_ context.Context, _ string, v any, _ ...keyvalue.Option) {
 							if cs, ok := v.(*subtokenCache); ok {
 								cs.Token = tokenSub
 								cs.ID = subID
@@ -126,10 +126,10 @@ func Test_internal_SubtokenFlow(t *testing.T) {
 						})
 					return m
 				}(),
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), keySub, gomock.Any()).Return(nil).Do(
-						func(_ context.Context, _ string, v any) {
+						func(_ context.Context, _ string, v any, _ ...keyvalue.Option) {
 							if cs, ok := v.(*subtokenCache); ok {
 								cs.Token = tokenSub
 								cs.ID = subID
@@ -180,8 +180,8 @@ func Test_internal_SubtokenFlow(t *testing.T) {
 						})
 					return m
 				}(),
-				kvStore: func() streams.KVStore {
-					m := mock_streams.NewMockKVStore(ctrl)
+				kvStore: func() keyvalue.KVStore {
+					m := mock_stores.NewMockKVStore(ctrl)
 					m.EXPECT().Get(gomock.Any(), keySub, gomock.Any()).Return(errors.New("not found"))
 					m.EXPECT().Put(gomock.Any(), keySub, gomock.Any()).Return(nil)
 					return m

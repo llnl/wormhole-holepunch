@@ -12,7 +12,9 @@ import (
 
 	"github.com/llnl/wormhole-holepunch/internal/cacher"
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/pubsub"
 	"github.com/llnl/wormhole-holepunch/internal/envoy"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/ledger"
@@ -33,17 +35,17 @@ func startAuthCmd(ctx context.Context, _ *cli.Command) error {
 		defer otelShutdown(ctx, ll, shutdown)
 	}
 
-	streamClient, err := streams.Connect(*storageArgs, ll)
+	streamClient, err := stores.Connect(*storageArgs, ll)
 	if err != nil {
 		return fmt.Errorf("failed to connect to streams: %w", err)
 	}
 
-	tokenStore, err := streamClient.InitializeTokens(ctx)
+	tokenStore, err := keyvalue.InitializeTokens(ctx, streamClient)
 	if err != nil {
 		return fmt.Errorf("failed to initialize token store: %w", err)
 	}
 
-	routePS, err := streamClient.InitializeRoutes(ctx)
+	routePS, err := pubsub.InitializeRoutes(ctx, streamClient)
 	if err != nil {
 		return fmt.Errorf("failed to initialize route pubsub: %w", err)
 	}
@@ -68,17 +70,17 @@ func startAdminCmd(ctx context.Context, _ *cli.Command) error {
 		defer otelShutdown(ctx, ll, shutdown)
 	}
 
-	streamClient, err := streams.Connect(*storageArgs, ll)
+	streamClient, err := stores.Connect(*storageArgs, ll)
 	if err != nil {
 		return fmt.Errorf("failed to connect to streams: %w", err)
 	}
 
-	tokenStore, err := streamClient.InitializeTokens(ctx)
+	tokenStore, err := keyvalue.InitializeTokens(ctx, streamClient)
 	if err != nil {
 		return fmt.Errorf("failed to initialize token store: %w", err)
 	}
 
-	routePS, err := streamClient.InitializeRoutes(ctx)
+	routePS, err := pubsub.InitializeRoutes(ctx, streamClient)
 	if err != nil {
 		return fmt.Errorf("failed to initialize route pubsub: %w", err)
 	}
@@ -98,17 +100,17 @@ func startCacherCmd(ctx context.Context, _ *cli.Command) error {
 	ctx, stop, ll := defaultInit(ctx)
 	defer stop()
 
-	streamClient, err := streams.Connect(*storageArgs, ll)
+	streamClient, err := stores.Connect(*storageArgs, ll)
 	if err != nil {
 		return fmt.Errorf("failed to connect to streams: %w", err)
 	}
 
-	tokenStore, err := streamClient.InitializeTokens(ctx)
+	tokenStore, err := keyvalue.InitializeTokens(ctx, streamClient)
 	if err != nil {
 		return fmt.Errorf("failed to initialize token store: %w", err)
 	}
 
-	routePS, err := streamClient.InitializeRoutes(ctx)
+	routePS, err := pubsub.InitializeRoutes(ctx, streamClient)
 	if err != nil {
 		return fmt.Errorf("failed to initialize route pubsub: %w", err)
 	}
@@ -130,12 +132,12 @@ func startOauthmngrCmd(ctx context.Context, _ *cli.Command) error {
 		defer otelShutdown(ctx, ll, shutdown)
 	}
 
-	streamClient, err := streams.Connect(*storageArgs, ll)
+	streamClient, err := stores.Connect(*storageArgs, ll)
 	if err != nil {
 		return fmt.Errorf("failed to connect to streams: %w", err)
 	}
 
-	sessionStore, err := streamClient.InitializeSessions(ctx, sessionBucketTTL(), oauthArgs.FlowStoreMaxBytes)
+	sessionStore, err := keyvalue.InitializeSessions(ctx, streamClient, sessionBucketTTL(), oauthArgs.FlowStoreMaxBytes)
 	if err != nil {
 		return fmt.Errorf("failed to initialize session store: %w", err)
 	}
@@ -180,12 +182,12 @@ func startXDSCmd(ctx context.Context, _ *cli.Command) error {
 		defer otelShutdown(ctx, ll, shutdown)
 	}
 
-	streamClient, err := streams.Connect(*storageArgs, ll)
+	streamClient, err := stores.Connect(*storageArgs, ll)
 	if err != nil {
 		return fmt.Errorf("failed to connect to streams: %w", err)
 	}
 
-	routePS, err := streamClient.InitializeRoutes(ctx)
+	routePS, err := pubsub.InitializeRoutes(ctx, streamClient)
 	if err != nil {
 		return fmt.Errorf("failed to initialize route pubsub: %w", err)
 	}

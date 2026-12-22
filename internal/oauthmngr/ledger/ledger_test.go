@@ -16,19 +16,19 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/llnl/wormhole-holepunch/internal/ctls/logs"
-	"github.com/llnl/wormhole-holepunch/internal/ctls/streams"
+	"github.com/llnl/wormhole-holepunch/internal/ctls/stores/keyvalue"
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr/oauthapi"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 var ll = logs.InitializeDiscard()
 
 const testSessionTTL = time.Hour
 
-// statefulKV is a generated mock_streams.MockKVStore backed by a real map, recording the
+// statefulKV is a generated mock_stores.MockKVStore backed by a real map, recording the
 // per-key TTL each write carried.
 type statefulKV struct {
-	*mock_streams.MockKVStore
+	*mock_stores.MockKVStore
 
 	mu   *sync.Mutex
 	data map[string][]byte
@@ -59,7 +59,7 @@ func (s *statefulKV) keys(prefix string) []string {
 	return out
 }
 
-// newStatefulMockKVStore wires a generated mock_streams.MockKVStore's methods to a real
+// newStatefulMockKVStore wires a generated mock_stores.MockKVStore's methods to a real
 // backing map via DoAndReturn, so it behaves like an actual revision-tracking store rather
 // than a fixed one-shot expectation. This is needed to exercise the compare-and-swap paths
 // in the ledger's transitions, including races across concurrent callers. Like NATS, a plain
@@ -72,14 +72,14 @@ func newStatefulMockKVStore(ctrl *gomock.Controller) *statefulKV {
 		ttls     = make(map[string]time.Duration)
 	)
 
-	m := mock_streams.NewMockKVStore(ctrl)
+	m := mock_stores.NewMockKVStore(ctrl)
 
 	create := func(k string, v any, ttl time.Duration) error {
 		mu.Lock()
 		defer mu.Unlock()
 
 		if _, ok := data[k]; ok {
-			return streams.ErrKeyExists
+			return keyvalue.ErrKeyExists
 		}
 
 		b, err := json.Marshal(v)
@@ -119,26 +119,19 @@ func newStatefulMockKVStore(ctrl *gomock.Controller) *statefulKV {
 		return nil
 	}
 
-	m.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, k string, v any) error { return create(k, v, 0) },
-	).AnyTimes()
-
-	m.EXPECT().CreateWithTTL(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, k string, v any, ttl time.Duration) error { return create(k, v, ttl) },
-	).AnyTimes()
-
-	m.EXPECT().UpdateWithRevision(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, k string, v any, rev uint64) error { return update(k, v, rev, 0) },
-	).AnyTimes()
-
-	m.EXPECT().UpdateWithRevisionTTL(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, k string, v any, rev uint64, ttl time.Duration) error {
-			return update(k, v, rev, ttl)
+	m.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, k string, v any, opts ...keyvalue.Option) error {
+			config := keyvalue.ResolveOptions(opts...)
+			return create(k, v, config.TTL)
 		},
 	).AnyTimes()
 
-	m.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, k string, v any) error {
+	m.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, k string, v any, opts ...keyvalue.Option) error {
+			config := keyvalue.ResolveOptions(opts...)
+			if config.RevisionSet {
+				return update(k, v, config.Revision, config.TTL)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 
@@ -155,35 +148,24 @@ func newStatefulMockKVStore(ctrl *gomock.Controller) *statefulKV {
 		},
 	).AnyTimes()
 
-	m.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, k string, v any) error {
+	m.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, k string, v any, opts ...keyvalue.Option) error {
 			mu.Lock()
 			defer mu.Unlock()
 
 			b, ok := data[k]
 			if !ok {
-				return streams.ErrKeyNotFound
-			}
-
-			return json.Unmarshal(b, v)
-		},
-	).AnyTimes()
-
-	m.EXPECT().GetWithRevision(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, k string, v any) (uint64, error) {
-			mu.Lock()
-			defer mu.Unlock()
-
-			b, ok := data[k]
-			if !ok {
-				return 0, streams.ErrKeyNotFound
+				return keyvalue.ErrKeyNotFound
 			}
 
 			if err := json.Unmarshal(b, v); err != nil {
-				return 0, err
+				return err
 			}
-
-			return revision[k], nil
+			config := keyvalue.ResolveOptions(opts...)
+			if config.RevisionOut != nil {
+				*config.RevisionOut = revision[k]
+			}
+			return nil
 		},
 	).AnyTimes()
 
@@ -205,7 +187,7 @@ func newStatefulMockKVStore(ctrl *gomock.Controller) *statefulKV {
 
 // failingDeleteKV fails every Delete, leaving records to expire in the store.
 type failingDeleteKV struct {
-	streams.KVStore
+	keyvalue.KVStore
 }
 
 func (failingDeleteKV) Delete(context.Context, string) error {
@@ -331,7 +313,7 @@ func Test_boundTargetURL(t *testing.T) {
 
 func Test_Store_BeginCapture_rejectsInvalidFlows(t *testing.T) {
 	ctx := context.Background()
-	kv := mock_streams.NewMockKVStore(gomock.NewController(t))
+	kv := mock_stores.NewMockKVStore(gomock.NewController(t))
 	l, err := New(kv, ll, "auth.example.com", time.Minute, testSessionTTL)
 	require.NoError(t, err)
 
@@ -340,7 +322,7 @@ func Test_Store_BeginCapture_rejectsInvalidFlows(t *testing.T) {
 	assert.Empty(t, start)
 
 	nonce := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	kv.EXPECT().GetWithRevision(ctx, flowKeyPrefix+nonce, gomock.Any()).Return(uint64(0), streams.ErrKeyNotFound)
+	kv.EXPECT().Get(ctx, flowKeyPrefix+nonce, gomock.Any(), gomock.Any()).Return(keyvalue.ErrKeyNotFound)
 	start, err = l.BeginCapture(ctx, nonce)
 	require.ErrorIs(t, err, ErrFlowUnavailable)
 	assert.Empty(t, start)
@@ -431,9 +413,9 @@ func Test_Store_Mint(t *testing.T) {
 	})
 
 	t.Run("store failure returns neither nonce nor secret", func(t *testing.T) {
-		kv := mock_streams.NewMockKVStore(gomock.NewController(t))
+		kv := mock_stores.NewMockKVStore(gomock.NewController(t))
 		storeErr := errors.New("store unavailable")
-		kv.EXPECT().CreateWithTTL(gomock.Any(), gomock.Any(), gomock.Any(), time.Minute).Return(storeErr)
+		kv.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(storeErr)
 		l, err := New(kv, ll, "auth.example.com", time.Minute, testSessionTTL)
 		require.NoError(t, err)
 
@@ -447,11 +429,11 @@ func Test_Store_Mint(t *testing.T) {
 		before, ok := f.record(t)
 		require.True(t, ok)
 
-		kv := mock_streams.NewMockKVStore(gomock.NewController(t))
-		kv.EXPECT().CreateWithTTL(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-			func(ctx context.Context, _ string, v any, ttl time.Duration) error {
+		kv := mock_stores.NewMockKVStore(gomock.NewController(t))
+		kv.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+			func(ctx context.Context, _ string, v any, opts ...keyvalue.Option) error {
 				// Force a nonce collision against the fixture's pending flow.
-				return f.kv.CreateWithTTL(ctx, flowKeyPrefix+f.nonce, v, ttl)
+				return f.kv.Create(ctx, flowKeyPrefix+f.nonce, v, opts...)
 			},
 		)
 		l, err := New(kv, ll, "auth.example.com", time.Minute, testSessionTTL)
@@ -460,7 +442,7 @@ func Test_Store_Mint(t *testing.T) {
 		result, err := l.Mint(context.Background(), MintRequest{
 			TargetSubdomain: "bar.example.com", TargetURL: "https://bar.example.com/app",
 		})
-		require.ErrorIs(t, err, streams.ErrKeyExists)
+		require.ErrorIs(t, err, keyvalue.ErrKeyExists)
 		assert.Empty(t, result)
 
 		after, ok := f.record(t)
@@ -845,15 +827,15 @@ func Test_ledger_Redeem(t *testing.T) {
 
 	t.Run("delete failure does not fail redemption", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
-		kv := mock_streams.NewMockKVStore(ctrl)
+		kv := mock_stores.NewMockKVStore(ctrl)
 		l, err := New(kv, ll, "auth.example.com", 300*time.Second, testSessionTTL)
 		require.NoError(t, err)
 		nonce := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 		bindingSecret, bindingHash, err := newBrowserBindingSecret()
 		require.NoError(t, err)
 
-		kv.EXPECT().GetWithRevision(gomock.Any(), flowKeyPrefix+nonce, gomock.Any()).DoAndReturn(
-			func(_ context.Context, _ string, v any) (uint64, error) {
+		kv.EXPECT().Get(gomock.Any(), flowKeyPrefix+nonce, gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, _ string, v any, opts ...keyvalue.Option) error {
 				*v.(*flowRecord) = flowRecord{
 					State:              flowCaptured,
 					TargetSubdomain:    "foo.example.com",
@@ -864,13 +846,17 @@ func Test_ledger_Redeem(t *testing.T) {
 					CreatedAt:          time.Now(),
 				}
 
-				return 7, nil
+				config := keyvalue.ResolveOptions(opts...)
+				if config.RevisionOut != nil {
+					*config.RevisionOut = 7
+				}
+				return nil
 			},
 		)
-		kv.EXPECT().UpdateWithRevisionTTL(gomock.Any(), flowKeyPrefix+nonce, gomock.Any(), uint64(7), gomock.Any()).Return(nil)
+		kv.EXPECT().Put(gomock.Any(), flowKeyPrefix+nonce, gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 		kv.EXPECT().Delete(gomock.Any(), flowKeyPrefix+nonce).Return(errors.New("boom"))
-		kv.EXPECT().CreateWithTTL(gomock.Any(), gomock.Any(), gomock.Any(), testSessionTTL).DoAndReturn(
-			func(_ context.Context, key string, v any, _ time.Duration) error {
+		kv.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, key string, v any, _ ...keyvalue.Option) error {
 				assert.True(t, strings.HasPrefix(key, hostSessionKeyPrefix))
 				assert.Equal(t, "proxy-session", v.(hostSession).ProxySession)
 				assert.Equal(t, "foo.example.com", v.(hostSession).Host)
@@ -915,20 +901,20 @@ func Test_ledger_Redeem(t *testing.T) {
 
 // failingSessionCreateKV fails to create host sessions while storing flows normally.
 type failingSessionCreateKV struct {
-	streams.KVStore
+	keyvalue.KVStore
 }
 
-func (f failingSessionCreateKV) CreateWithTTL(ctx context.Context, key string, v any, ttl time.Duration) error {
+func (f failingSessionCreateKV) Create(ctx context.Context, key string, v any, opts ...keyvalue.Option) error {
 	if strings.HasPrefix(key, hostSessionKeyPrefix) {
 		return errors.New("store full")
 	}
 
-	return f.KVStore.CreateWithTTL(ctx, key, v, ttl)
+	return f.KVStore.Create(ctx, key, v, opts...)
 }
 
 func Test_New(t *testing.T) {
 	t.Run("valid middleware configuration", func(t *testing.T) {
-		l, err := New(mock_streams.NewMockKVStore(gomock.NewController(t)), ll, "auth.example.com", 300*time.Second, testSessionTTL)
+		l, err := New(mock_stores.NewMockKVStore(gomock.NewController(t)), ll, "auth.example.com", 300*time.Second, testSessionTTL)
 
 		require.NoError(t, err)
 		assert.NotNil(t, l)

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 // redeemedFixture completes a flow for foo.example.com and returns the issued handle.
@@ -94,7 +94,7 @@ func Test_Store_ResolveHostSession(t *testing.T) {
 	})
 
 	t.Run("store failures are not reported as a missing session", func(t *testing.T) {
-		kv := mock_streams.NewMockKVStore(gomock.NewController(t))
+		kv := mock_stores.NewMockKVStore(gomock.NewController(t))
 		kv.EXPECT().Get(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("nats unavailable"))
 		l, err := New(kv, ll, "auth.example.com", time.Minute, testSessionTTL)
 		require.NoError(t, err)

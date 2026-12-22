@@ -23,7 +23,7 @@ import (
 	"github.com/llnl/wormhole-holepunch/internal/oauthmngr"
 	"github.com/llnl/wormhole-holepunch/internal/wormhole/registry"
 	"github.com/llnl/wormhole-holepunch/test/mocks/mock_requests"
-	"github.com/llnl/wormhole-holepunch/test/mocks/mock_streams"
+	"github.com/llnl/wormhole-holepunch/test/mocks/mock_stores"
 )
 
 const (
@@ -67,7 +67,7 @@ func newOauthSnapshot(t *testing.T, strategy string) oauthSnapshot {
 	ctrl := gomock.NewController(t)
 	ll := logs.InitializeDiscard()
 
-	validator, err := oauthmngr.Initialize(mock_streams.NewMockKVStore(ctrl), nil, ll, oauthArgs(strategy))
+	validator, err := oauthmngr.Initialize(mock_stores.NewMockKVStore(ctrl), nil, ll, oauthArgs(strategy))
 	require.NoError(t, err)
 
 	staticFile := filepath.Join(t.TempDir(), "static.yaml")
@@ -76,7 +76,7 @@ func newOauthSnapshot(t *testing.T, strategy string) oauthSnapshot {
 	reg, err := registry.Initialize(
 		context.Background(),
 		mock_requests.NewMockClient(ctrl),
-		mock_streams.NewMockPubSub(ctrl),
+		mock_stores.NewMockPubSub(ctrl),
 		args.RouteRegistry{RegistryHost: "http://registry", StaticCfg: staticFile},
 		ll,
 		registry.WithSourceExpander(validator.ExpandSources),
